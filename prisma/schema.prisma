@@ -1,0 +1,216 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  USER
+  MODERATOR
+  ADMIN
+}
+
+enum ReviewStatus {
+  DRAFT
+  PENDING_REVIEW
+  APPROVED
+  REJECTED
+  PUBLISHED
+}
+
+enum ConfidenceLevel {
+  HIGH_CONFIDENCE
+  SCHOLARLY_INTERPRETATION
+  CONTEMPORARY_OBSERVATION
+}
+
+enum SectionType {
+  CLASSICAL_TAFSIR
+  LINGUISTIC
+  PRACTICAL
+  SCIENTIFIC_HISTORICAL
+}
+
+enum SourceCategory {
+  QURAN
+  CLASSICAL_TAFSIR
+  HADITH
+  ARABIC_LANGUAGE
+  SCIENTIFIC
+  HISTORICAL
+}
+
+model User {
+  id           String             @id @default(cuid())
+  email        String             @unique
+  name         String?
+  passwordHash String?
+  role         UserRole           @default(USER)
+  locale       String             @default("en")
+  createdAt    DateTime           @default(now())
+  updatedAt    DateTime           @updatedAt
+  accounts     Account[]
+  sessions     Session[]
+  bookmarks    Bookmark[]
+  notes        UserNote[]
+  reviews      ModerationReview[]
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+  user              User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+model Verse {
+  id          String            @id @default(cuid())
+  surahNumber Int
+  ayahNumber  Int
+  surahNameAr String
+  surahNameEn String
+  arabicText  String            @db.Text
+  juz         Int?
+  hizb        Int?
+  reflections DailyReflection[]
+
+  @@unique([surahNumber, ayahNumber])
+  @@index([surahNumber])
+}
+
+model DailyReflection {
+  id           String              @id @default(cuid())
+  verseId      String
+  verse        Verse               @relation(fields: [verseId], references: [id])
+  slug         String              @unique
+  publishDate  DateTime?           @unique
+  reviewStatus ReviewStatus        @default(DRAFT)
+  isVerseOfDay Boolean             @default(false)
+  translation  Translation?
+  sections     ReflectionSection[]
+  citations    SourceCitation[]
+  bookmarks    Bookmark[]
+  notes        UserNote[]
+  reviews      ModerationReview[]
+  createdAt    DateTime            @default(now())
+  updatedAt    DateTime            @updatedAt
+  publishedAt  DateTime?
+
+  @@index([reviewStatus])
+  @@index([publishDate])
+}
+
+model Translation {
+  id           String          @id @default(cuid())
+  reflectionId String          @unique
+  reflection   DailyReflection @relation(fields: [reflectionId], references: [id], onDelete: Cascade)
+  textEn       String          @db.Text
+  textAr       String?         @db.Text
+  translator   String          @default("Sahih International")
+}
+
+model ReflectionSection {
+  id              String           @id @default(cuid())
+  reflectionId    String
+  reflection      DailyReflection  @relation(fields: [reflectionId], references: [id], onDelete: Cascade)
+  type            SectionType
+  contentEn       String           @db.Text
+  contentAr       String?          @db.Text
+  confidenceLevel ConfidenceLevel
+  sortOrder       Int
+  citations       SourceCitation[]
+
+  @@index([reflectionId])
+}
+
+model Source {
+  id          String           @id @default(cuid())
+  name        String           @unique
+  nameAr      String?
+  category    SourceCategory
+  description String?          @db.Text
+  url         String?
+  isTrusted   Boolean          @default(true)
+  citations   SourceCitation[]
+}
+
+model SourceCitation {
+  id              String             @id @default(cuid())
+  sourceId        String
+  source          Source             @relation(fields: [sourceId], references: [id])
+  reflectionId    String?
+  reflection      DailyReflection?   @relation(fields: [reflectionId], references: [id], onDelete: Cascade)
+  sectionId       String?
+  section         ReflectionSection? @relation(fields: [sectionId], references: [id], onDelete: Cascade)
+  reference       String
+  excerpt         String?            @db.Text
+  confidenceLevel ConfidenceLevel
+  verified        Boolean            @default(false)
+  verifiedBy      String?
+  verifiedAt      DateTime?
+}
+
+model Bookmark {
+  id           String          @id @default(cuid())
+  userId       String
+  user         User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  reflectionId String
+  reflection   DailyReflection @relation(fields: [reflectionId], references: [id], onDelete: Cascade)
+  createdAt    DateTime        @default(now())
+
+  @@unique([userId, reflectionId])
+}
+
+model UserNote {
+  id           String          @id @default(cuid())
+  userId       String
+  user         User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  reflectionId String
+  reflection   DailyReflection @relation(fields: [reflectionId], references: [id], onDelete: Cascade)
+  content      String          @db.Text
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
+
+  @@unique([userId, reflectionId])
+}
+
+model ModerationReview {
+  id           String          @id @default(cuid())
+  reflectionId String
+  reflection   DailyReflection @relation(fields: [reflectionId], references: [id], onDelete: Cascade)
+  reviewerId   String
+  reviewer     User            @relation(fields: [reviewerId], references: [id])
+  action       String
+  notes        String?         @db.Text
+  createdAt    DateTime        @default(now())
+}
